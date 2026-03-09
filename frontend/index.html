@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Contract Risk Analyzer</title>
+</head>
+<body>
+    <h1>Upload Contract</h1>
+
+    <input type="file" id="fileInput" />
+    <button onclick="upload()">Analyze</button>
+
+    <pre id="result"></pre>
+
+<script>
+async function upload() {
+    const file = document.getElementById("fileInput").files[0];
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const response = await fetch("http://127.0.0.1:8000/analyze-contract", {
+        method: "POST",
+        body: formData
+    });
+
+    const data = await response.json();
+    document.getElementById("result").textContent =
+        JSON.stringify(data, null, 2);
+}
+</script>
+</body>
+</html>
