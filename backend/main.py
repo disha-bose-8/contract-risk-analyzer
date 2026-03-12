@@ -4,8 +4,20 @@ from transformers import DistilBertTokenizerFast, DistilBertForSequenceClassific
 from typing import List
 import torch
 import pdfplumber
+from fastapi import UploadFile, File
+import re
 
 app = FastAPI()
+
+from fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # =========================
 # Load Model
@@ -186,5 +198,62 @@ async def analyze_contract(file: UploadFile = File(...)):
         "total_risk_score": total_risk_score,
         "risk_level": risk_level,
         "total_clauses": len(results),
+        "clauses": results
+    }
+
+@app.post("/upload-contract")
+async def upload_contract(file: UploadFile = File(...)):
+
+    # Read PDF
+    text = ""
+    with pdfplumber.open(file.file) as pdf:
+        for page in pdf.pages:
+            text += page.extract_text() + "\n"
+
+    # Split by numbered clauses OR paragraph breaks
+    clauses = re.split(r'\n\d+\.|\n\n' , text)
+
+    # Clean clauses
+    clauses = [c.strip() for c in clauses if len(c.strip()) > 40]
+
+    results = []
+    total_risk_score = 0
+
+    for clause in clauses:
+
+        inputs = tokenizer(
+            clause,
+            return_tensors="pt",
+            truncation=True
+        )
+
+        outputs = model(**inputs)
+        probs = torch.softmax(outputs.logits, dim=1)
+        pred = torch.argmax(probs, dim=1).item()
+
+        label = label_names[pred]
+        confidence = float(probs[0][pred])
+        risk_score = RISK_WEIGHTS[label]
+
+        total_risk_score += risk_score
+
+        results.append({
+            "clause": clause,
+            "label": label,
+            "confidence": confidence,
+            "risk_score": risk_score
+        })
+
+    # Overall risk
+    if total_risk_score > 20:
+        risk_level = "High"
+    elif total_risk_score > 10:
+        risk_level = "Medium"
+    else:
+        risk_level = "Low"
+
+    return {
+        "total_risk_score": total_risk_score,
+        "risk_level": risk_level,
         "clauses": results
     }
